@@ -19,7 +19,10 @@
 # src/dungeon.fpr is the shell: MVU wiring, the 3D scene, the HUD.
 # ============================================================================
 
-unsafe module.
+# Two things here recurse without a measure: the enemies' BFS (bfs) and the
+# goal tree's fold (goalMet/allMet/anyMet, goalGo/goalKids).  They and the
+# functions that reach them -- endTurn, so every turn -- are marked `unsafe`;
+# the rest of the module is checked safe.
 
 L = use "std/list".
 M = use "std/math".
@@ -91,11 +94,14 @@ goal0 = GAll (GAny (GAll (GTreasure :: GBoulders :: Nil) :: GEnemies :: Nil)
 # ---- reading the level into the model ---------------------------------------------------
 charAtOf s i = charAt s i.
 
-rowsOf Nil y acc = acc.
-rowsOf (r :: rest) y acc = rowsOf rest (y + 1) (cellsOf r 0 y acc).
+rowsOf : (rows : List String | measure rows) -> Int -> _ -> _ .
+rowsOf rows y acc = case rows of
+    Nil -> acc
+  | r :: rest -> rowsOf rest (y + 1) (cellsOf r 0 (strlen r) y acc).
 
-cellsOf r i y acc | i >= strlen r = acc.
-cellsOf r i y acc = cellsOf r (i + 1) y (cellOf (charAt r i) i y acc).
+cellsOf : String -> (i : Int | measure (n - i)) -> (n : Int) -> Int -> _ -> _ .
+cellsOf r i n y acc | i >= n = acc.
+cellsOf r i n y acc = cellsOf r (i + 1) n y (cellOf (charAt r i) i y acc).
 
 # acc = (obs, enemies, px, py, nextEnemyId)
 cellOf c x y acc =
@@ -147,12 +153,15 @@ initModel =
 
 # ---- pure queries over the board --------------------------------------------------------
 # What the Java `DungeonProbe` did with getEntityAtCoords, as folds.
-atOf Nil x y = Nil.
-atOf (Ob k ox oy :: r) x y | ox == x and oy == y = k :: atOf r x y.
-atOf (Ob k ox oy :: r) x y = atOf r x y.
+atOf : (obs : List _ | measure obs) -> Int -> Int -> _ .
+atOf obs x y = case obs of
+    Nil -> Nil
+  | Ob k ox oy :: r -> if ox == x and oy == y then k :: atOf r x y else atOf r x y.
 
-hasKind Nil k = False.
-hasKind (a :: r) k = if sameKind a k then True else hasKind r k.
+hasKind : (ks : List _ | measure ks) -> _ -> Bool .
+hasKind ks k = case ks of
+    Nil -> False
+  | a :: r -> if sameKind a k then True else hasKind r k.
 
 # structural equality on the parts we branch on (ids included)
 sameKind Wall Wall = True.
@@ -172,15 +181,18 @@ sameKind a b = False.
 # a tile the player or an enemy may stand on
 blocked m x y | x < 0 or y < 0 or x >= m.w or y >= m.h = True.
 blocked m x y = blockedBy (atOf m.obs x y).
-blockedBy Nil = False.
-blockedBy (Wall :: r) = True.
-blockedBy (Boulder :: r) = True.
-blockedBy (Door i :: r) = True.
-blockedBy (k :: r) = blockedBy r.
+blockedBy : (ks : List _ | measure ks) -> Bool .
+blockedBy ks = case ks of
+    Nil -> False
+  | Wall :: r -> True
+  | Boulder :: r -> True
+  | Door i :: r -> True
+  | k :: r -> blockedBy r.
 
-enemyAt Nil x y = Nil.
-enemyAt (En i ex ey hp :: r) x y | ex == x and ey == y = En i ex ey hp :: Nil.
-enemyAt (En i ex ey hp :: r) x y = enemyAt r x y.
+enemyAt : (ens : List _ | measure ens) -> Int -> Int -> _ .
+enemyAt ens x y = case ens of
+    Nil -> Nil
+  | En i ex ey hp :: r -> if ex == x and ey == y then En i ex ey hp :: Nil else enemyAt r x y.
 
 # ---- the strategy and decorator patterns, as functions ----------------------------------
 # The Java code chose a CombatStrategy object and wrapped it in
@@ -207,33 +219,44 @@ stanceName m = case stanceOf m of
 
 # ---- the goal tree, folded ---------------------------------------------------------------
 # The composite's `isComplete()` recursion, as one function over a value.
+# unsafe: goalMet, allMet and anyMet (and goalGo/goalKids below) recurse
+# into each other down the goal tree, which a measure cannot state
+goalMet : unsafe _ -> _ -> Bool .
 goalMet m GExit = m.over == 1.
 goalMet m GEnemies = lenOf m.ens == 0.
 goalMet m GTreasure = countKind m.obs Treasure == 0.
 goalMet m GBoulders = allSwitchesOn m m.obs.
 goalMet m (GAll gs) = allMet m gs.
 goalMet m (GAny gs) = anyMet m gs.
+allMet : unsafe _ -> List _ -> Bool .
 allMet m Nil = True.
 allMet m (g :: r) = if goalMet m g then allMet m r else False.
+anyMet : unsafe _ -> List _ -> Bool .
 anyMet m Nil = False.
 anyMet m (g :: r) = if goalMet m g then True else anyMet m r.
 
 # every switch carries a boulder
-allSwitchesOn m Nil = True.
-allSwitchesOn m (Ob Switch x y :: r) =
-  if hasKind (atOf m.obs x y) Boulder
-    then allSwitchesOn m r
-    else False.
-allSwitchesOn m (o :: r) = allSwitchesOn m r.
+allSwitchesOn : _ -> (obs : List _ | measure obs) -> Bool .
+allSwitchesOn m obs = case obs of
+    Nil -> True
+  | Ob Switch x y :: r ->
+      if hasKind (atOf m.obs x y) Boulder
+        then allSwitchesOn m r
+        else False
+  | o :: r -> allSwitchesOn m r.
 
-countKind Nil k = 0.
-countKind (Ob a x y :: r) k =
-  if sameKind a k then 1 + countKind r k else countKind r k.
+countKind : (obs : List _ | measure obs) -> _ -> Int .
+countKind obs k = case obs of
+    Nil -> 0
+  | Ob a x y :: r ->
+      if sameKind a k then 1 + countKind r k else countKind r k.
 
 lenOf xs = L.length xs.
 
 # the goal tree rendered as the Java version's checklist, one line a leaf
+goalLines : unsafe _ -> _ -> _ .
 goalLines m g = goalGo m g 0.
+goalGo : unsafe _ -> _ -> Int -> _ .
 goalGo m g d = case g of
     GAll gs -> line d (mark m g) "all of:" :: goalKids m gs (d + 1)
   | GAny gs -> line d (mark m g) "any of:" :: goalKids m gs (d + 1)
@@ -241,8 +264,10 @@ goalGo m g d = case g of
   | GEnemies -> line d (mark m g) "no enemies left ({lenOf m.ens})" :: Nil
   | GBoulders -> line d (mark m g) "boulders on switches" :: Nil
   | GTreasure -> line d (mark m g) "all treasure ({m.took}/{m.took + countKind m.obs Treasure})" :: Nil.
+goalKids : unsafe _ -> List _ -> Int -> _ .
 goalKids m Nil d = Nil.
 goalKids m (g :: r) d = goalGo m g d + goalKids m r d.
+mark : unsafe _ -> _ -> _ .
 mark m g = if goalMet m g then "[x]" else "[ ]".
 line d s t = (d, s, t).
 
@@ -257,6 +282,7 @@ dxOf d = (1, 0).
 
 # walk: face that way, then move if the tile allows it; walking into an
 # enemy is an attack, which is how the original played too
+walk : unsafe _ -> _ -> _ .
 walk m d =
   (dx, dy) = dxOf d;
   nx = m.px + dx;
@@ -273,20 +299,28 @@ arrive m =
   ks = atOf m.obs m.px m.py;
   m1 = takeAll m ks;
   portalOf m1 (atOf m1.obs m1.px m1.py).
-portalOf m Nil = m.
-portalOf m (Portal i :: r) = jump m i.
-portalOf m (k :: r) = portalOf m r.
+portalOf : _ -> (ks : List _ | measure ks) -> _ .
+portalOf m ks = case ks of
+    Nil -> m
+  | Portal i :: r -> jump m i
+  | k :: r -> portalOf m r.
 # the paired portal with the same id, anywhere else on the board
 jump m i = jumpTo m i m.obs.
-jumpTo m i Nil = m.
-jumpTo m i (Ob (Portal j) x y :: r) | j == i and (x != m.px or y != m.py) =
-  say { m | px = x, py = y } "the portal pulls you through".
-jumpTo m i (o :: r) = jumpTo m i r.
+jumpTo : _ -> Int -> (obs : List _ | measure obs) -> _ .
+jumpTo m i obs = case obs of
+    Nil -> m
+  | Ob (Portal j) x y :: r ->
+      if j == i and (x != m.px or y != m.py)
+        then say { m | px = x, py = y } "the portal pulls you through"
+        else jumpTo m i r
+  | o :: r -> jumpTo m i r.
 
 # picking things up: treasure counts, a sword arms you, the rest goes in
 # the bag.  Each is removed from the board, which is a list filter.
-takeAll m Nil = m.
-takeAll m (k :: r) = takeAll (takeOne m k) r.
+takeAll : _ -> (ks : List _ | measure ks) -> _ .
+takeAll m ks = case ks of
+    Nil -> m
+  | k :: r -> takeAll (takeOne m k) r.
 takeOne m Treasure =
   say { m | obs = without m.obs Treasure m.px m.py, took = m.took + 1 } "treasure".
 takeOne m Sword =
@@ -299,23 +333,29 @@ takeOne m k = m.
 bag m k what =
   say { m | obs = without m.obs k m.px m.py, inv = m.inv + (k :: Nil) } "picked up {what}".
 
-without Nil k x y = Nil.
-without (Ob a ox oy :: r) k x y | ox == x and oy == y and sameKind a k = without r k x y.
-without (Ob a ox oy :: r) k x y = Ob a ox oy :: without r k x y.
+without : (obs : List _ | measure obs) -> _ -> Int -> Int -> _ .
+without obs k x y = case obs of
+    Nil -> Nil
+  | Ob a ox oy :: r ->
+      if ox == x and oy == y and sameKind a k then without r k x y
+      else Ob a ox oy :: without r k x y.
 
 # ---- interacting with the tile you face --------------------------------------------------
 # The Java `interactWithEntityFacing`: one method per subclass, here one
 # `case` over the things on that tile.
+interact : unsafe _ -> _ .
 interact m =
   (dx, dy) = dxOf m.dir;
   x = m.px + dx;
   y = m.py + dy;
   endTurn (actOn m (atOf m.obs x y) x y).
-actOn m Nil x y = say m "nothing there".
-actOn m (Boulder :: r) x y = push m x y.
-actOn m (Door i :: r) x y = unlock m i x y.
-actOn m (Exit :: r) x y = { m | over = 1, msg = "the exit!" }.
-actOn m (k :: r) x y = actOn m r x y.
+actOn : _ -> (ks : List _ | measure ks) -> Int -> Int -> _ .
+actOn m ks x y = case ks of
+    Nil -> say m "nothing there"
+  | Boulder :: r -> push m x y
+  | Door i :: r -> unlock m i x y
+  | Exit :: r -> { m | over = 1, msg = "the exit!" }
+  | k :: r -> actOn m r x y.
 
 # a boulder moves one tile further in the same direction, if that tile is
 # clear -- and a switch under it is what the BOULDERS goal reads
@@ -326,10 +366,12 @@ push m x y =
   if blocked m nx ny or lenOf (enemyAt m.ens nx ny) > 0
     then say m "the boulder will not budge"
     else say { m | obs = moveOb m.obs Boulder x y nx ny } "you heave the boulder".
-moveOb Nil k x y nx ny = Nil.
-moveOb (Ob a ox oy :: r) k x y nx ny | ox == x and oy == y and sameKind a k =
-  Ob a nx ny :: moveOb r k x y nx ny.
-moveOb (Ob a ox oy :: r) k x y nx ny = Ob a ox oy :: moveOb r k x y nx ny.
+moveOb : (obs : List _ | measure obs) -> _ -> Int -> Int -> Int -> Int -> _ .
+moveOb obs k x y nx ny = case obs of
+    Nil -> Nil
+  | Ob a ox oy :: r ->
+      if ox == x and oy == y and sameKind a k then Ob a nx ny :: moveOb r k x y nx ny
+      else Ob a ox oy :: moveOb r k x y nx ny.
 
 # a door opens only to the key with its id; the key stays in the bag,
 # exactly as the Java version kept it
@@ -338,6 +380,7 @@ unlock m i x y = if hasKind m.inv (Key i)
     else say m "locked -- you need key {i}".
 
 # ---- using an inventory slot -------------------------------------------------------------
+useSlot : unsafe _ -> _ -> _ .
 useSlot m n =
   case nth m.inv n of
     Nil -> say m "nothing in slot {n + 1}"
@@ -357,10 +400,12 @@ useItem m Taunt n =
 useItem m k n = say m "that is not something you use".
 
 # every enemy further than r from (x,y) survives
-farFrom Nil x y r = Nil.
-farFrom (En i ex ey hp :: rest) x y r | absOf (ex - x) <= r and absOf (ey - y) <= r =
-  farFrom rest x y r.
-farFrom (En i ex ey hp :: rest) x y r = En i ex ey hp :: farFrom rest x y r.
+farFrom : (ens : List _ | measure ens) -> Int -> Int -> Int -> _ .
+farFrom ens x y r = case ens of
+    Nil -> Nil
+  | En i ex ey hp :: rest ->
+      if absOf (ex - x) <= r and absOf (ey - y) <= r then farFrom rest x y r
+      else En i ex ey hp :: farFrom rest x y r.
 absOf n = M.abs n.
 
 # ---- combat ------------------------------------------------------------------------------
@@ -373,10 +418,13 @@ hitEnemy m i x y =
   if gone
     then say m2 "the enemy falls"
     else say m2 "you hit for {dmg}".
-damage Nil i dmg = Nil.
-damage (En j x y hp :: r) i dmg | j == i and hp <= dmg = damage r i dmg.
-damage (En j x y hp :: r) i dmg | j == i = En j x y (hp - dmg) :: damage r i dmg.
-damage (En j x y hp :: r) i dmg = En j x y hp :: damage r i dmg.
+damage : (ens : List _ | measure ens) -> Int -> Int -> _ .
+damage ens i dmg = case ens of
+    Nil -> Nil
+  | En j x y hp :: r ->
+      if j == i and hp <= dmg then damage r i dmg
+      else if j == i then En j x y (hp - dmg) :: damage r i dmg
+      else En j x y hp :: damage r i dmg.
 # a swing wears the sword down; the potion and the aura do not
 spend m | stanceOf m == Armed = { m | swings = m.swings - 1 }.
 spend m = m.
@@ -387,8 +435,10 @@ spend m = m.
 # neighbour with the lower distance, or the higher one while the player
 # is untouchable (the original sent them to the opposite corner; running
 # away is the same intent and reads better on screen).
+enemyTurn : unsafe _ -> _ .
 enemyTurn m | m.turn % 2 != 0 = m.
 enemyTurn m = enemyStep m.
+enemyStep : unsafe _ -> _ .
 enemyStep m =
   dist = bfs m ((m.px, m.py) :: Nil) ((idxOf m m.px m.py, 0) :: Nil) 1;
   flee = case stanceOf m of Untouchable -> True | s -> False;
@@ -397,36 +447,44 @@ enemyStep m =
 idxOf m x y = y * m.w + x.
 
 # a frontier-at-a-time BFS over the passable tiles
+# unsafe: the search ends because the board is finite and every tile is
+# visited once, which is not a measure on a parameter
+bfs : unsafe _ -> _ -> _ -> Int -> _ .
 bfs m Nil dist d = dist.
 bfs m frontier dist d =
   (nf, nd) = expand m frontier dist d Nil;
   bfs m nf nd (d + 1).
-expand m Nil dist d acc = (acc, dist).
-expand m ((x, y) :: r) dist d acc =
-  (a1, d1) = try m (x - 1) y dist d acc;
-  (a2, d2) = try m (x + 1) y d1 d a1;
-  (a3, d3) = try m x (y - 1) d2 d a2;
-  (a4, d4) = try m x (y + 1) d3 d a3;
-  expand m r d4 d a4.
+expand : _ -> (frontier : List _ | measure frontier) -> _ -> Int -> _ -> _ .
+expand m frontier dist d acc = case frontier of
+    Nil -> (acc, dist)
+  | (x, y) :: r ->
+      (a1, d1) = try m (x - 1) y dist d acc;
+      (a2, d2) = try m (x + 1) y d1 d a1;
+      (a3, d3) = try m x (y - 1) d2 d a2;
+      (a4, d4) = try m x (y + 1) d3 d a3;
+      expand m r d4 d a4.
 try m x y dist d acc | blocked m x y = (acc, dist).
 try m x y dist d acc =
   i = idxOf m x y;
   case lookupI dist i of
     Nil -> ((x, y) :: acc, (i, d) :: dist)
   | v :: _ -> (acc, dist).
-lookupI Nil i = Nil.
-lookupI ((j, d) :: r) i | j == i = d :: Nil.
-lookupI ((j, d) :: r) i = lookupI r i.
+lookupI : (dist : List (Int, Int) | measure dist) -> Int -> List Int .
+lookupI dist i = case dist of
+    Nil -> Nil
+  | (j, d) :: r -> if j == i then d :: Nil else lookupI r i.
 # unreachable tiles read as very far away, so a cornered enemy holds still
 distAt m dist x y | blocked m x y = 9999.
 distAt m dist x y = case lookupI dist (idxOf m x y) of
     Nil -> 9999
   | d :: _ -> d.
 
-moveEnemies m Nil dist flee acc = { m | ens = L.reverse acc }.
-moveEnemies m (e :: r) dist flee acc =
-  (m1, e2) = moveOne m e dist flee;
-  moveEnemies m1 r dist flee (e2 :: acc).
+moveEnemies : _ -> (ens : List _ | measure ens) -> _ -> Bool -> _ -> _ .
+moveEnemies m ens dist flee acc = case ens of
+    Nil -> { m | ens = L.reverse acc }
+  | e :: r ->
+      (m1, e2) = moveOne m e dist flee;
+      moveEnemies m1 r dist flee (e2 :: acc).
 
 moveOne m (En i x y hp) dist flee =
   (nx, ny) = bestStep m dist x y flee;
@@ -467,6 +525,7 @@ hurt m n =
     else say { m | hp = hp } "it bites you for {n}".
 
 # ---- ending a turn -----------------------------------------------------------------------
+endTurn : unsafe _ -> _ .
 endTurn m =
   m1 = { m | turn = m.turn + 1 };
   m2 = { m1 | invT = down m1.invT, auraT = down m1.auraT };
@@ -474,6 +533,7 @@ endTurn m =
   win m3.
 down n | n > 0 = n - 1.
 down n = 0.
+win : unsafe _ -> _ .
 win m | m.screen != scPlay = m.
 win m = if goalMet m goal0
     then won m
@@ -498,9 +558,11 @@ tickMs = 40.
 # queue per tick, which is what gives `follow` frames to ease over and
 # what makes a replayed key file play back as a game rather than as a
 # single blur of state.
+tick : unsafe _ -> _ .
 tick m =
   m1 = { m | ms = m.ms + tickMs };
   take (follow m1).
+take : unsafe _ -> _ .
 take m = case m.keys of
     Nil -> m
   | a :: r -> act { m | keys = r } a.
@@ -548,6 +610,7 @@ decode 19 = Restart.                                          # r
 decode 35 = Help.                                             # h
 decode k = Other.
 
+act : unsafe _ -> _ -> _ .
 act m Quit = { m | quit = 1 }.
 act m Capture = { m | snap = m.snap + 1 }.                    # any screen
 act m a | m.screen == scTitle = start m.
@@ -563,5 +626,6 @@ restartAct m Restart = start m.
 restartAct m a = m.
 
 # the key-driven entry the rule tests fold over: a key is its action
+key : unsafe _ -> _ -> _ .
 key m k = act m (decode k).
 start m = { initModel | screen = scPlay, snap = m.snap, ms = m.ms, keys = m.keys }.

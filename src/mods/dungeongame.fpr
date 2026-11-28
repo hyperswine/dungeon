@@ -18,9 +18,12 @@ init flags = (R.initModel, Game.none).
 
 # The rules are silent; the transition SPEAKS: a line when the recorded message
 # changes (the transcript), a capture when the capture count moved, quit once.
+# unsafe: a turn reaches the rules' BFS and goal fold (mods/dungeonrules)
+update : unsafe _ -> _ -> _ .
 update msg m =
   m2 = step msg m;
   (m2, Game.batch (said m m2 + captured m m2 + left m2)).
+step : unsafe _ -> _ -> _ .
 step (Act a) m = R.enqueueAct m a.
 step Tick m = R.tick m.
 
