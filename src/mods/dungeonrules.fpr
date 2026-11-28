@@ -21,6 +21,10 @@
 
 unsafe module.
 
+L = use "std/list".
+M = use "std/math".
+O = use "std/option".
+
 # ---- the world's vocabulary -------------------------------------------------------------
 # One type for everything that sits on a tile.  The Java version had a
 # class per row of this list and a virtual `interact`; here the variants
@@ -224,10 +228,9 @@ allSwitchesOn m (o :: r) = allSwitchesOn m r.
 
 countKind Nil k = 0.
 countKind (Ob a x y :: r) k =
-  case sameKind a k of True -> 1 + countKind r k | False -> countKind r k.
+  if sameKind a k then 1 + countKind r k else countKind r k.
 
-lenOf Nil = 0.
-lenOf (x :: r) = 1 + lenOf r.
+lenOf xs = L.length xs.
 
 # the goal tree rendered as the Java version's checklist, one line a leaf
 goalLines m g = goalGo m g 0.
@@ -339,12 +342,8 @@ useSlot m n =
   case nth m.inv n of
     Nil -> say m "nothing in slot {n + 1}"
   | k :: _ -> endTurn (useItem m k n).
-nth Nil n = Nil.
-nth (x :: r) 0 = x :: Nil.
-nth (x :: r) n = nth r (n - 1).
-dropAt Nil n = Nil.
-dropAt (x :: r) 0 = r.
-dropAt (x :: r) n = x :: dropAt r (n - 1).
+nth xs n = case L.get n xs of O.None -> Nil | O.Some x -> [x].
+dropAt xs n = L.removeAt n xs.
 
 # 7, not 6: endTurn decrements on the turn the potion is drunk, so this
 # is what makes "six turns" the number the player actually gets
@@ -362,8 +361,7 @@ farFrom Nil x y r = Nil.
 farFrom (En i ex ey hp :: rest) x y r | absOf (ex - x) <= r and absOf (ey - y) <= r =
   farFrom rest x y r.
 farFrom (En i ex ey hp :: rest) x y r = En i ex ey hp :: farFrom rest x y r.
-absOf n | n < 0 = 0 - n.
-absOf n = n.
+absOf n = M.abs n.
 
 # ---- combat ------------------------------------------------------------------------------
 hitEnemy m i x y =
@@ -425,12 +423,10 @@ distAt m dist x y = case lookupI dist (idxOf m x y) of
     Nil -> 9999
   | d :: _ -> d.
 
-moveEnemies m Nil dist flee acc = { m | ens = revEn acc Nil }.
+moveEnemies m Nil dist flee acc = { m | ens = L.reverse acc }.
 moveEnemies m (e :: r) dist flee acc =
   (m1, e2) = moveOne m e dist flee;
   moveEnemies m1 r dist flee (e2 :: acc).
-revEn Nil acc = acc.
-revEn (x :: r) acc = revEn r (x :: acc).
 
 moveOne m (En i x y hp) dist flee =
   (nx, ny) = bestStep m dist x y flee;
@@ -489,9 +485,7 @@ won m = { m | screen = scWon, msg = "the dungeon is yours" }.
 say m s = { m | msg = s, log = firstN (s :: m.log) 6 }.
 # NOT `keep`: that is a runtime builtin, and a helper of the same name
 # silently joins its clause group
-firstN Nil n = Nil.
-firstN (x :: r) 0 = Nil.
-firstN (x :: r) n = x :: firstN r (n - 1).
+firstN xs n = L.take n xs.
 
 # one tile in world units: the rules own it because the camera follow
 # below is expressed in the same space
@@ -523,9 +517,7 @@ enqueueAct m a = { m | keys = m.keys + (a :: Nil) }.
 camMx = 7.
 camMzN = 5.
 camMzS = 4.
-clampI v lo hi | v < lo = lo.
-clampI v lo hi | v > hi = hi.
-clampI v lo hi = v.
+clampI v lo hi = M.clamp lo hi v.
 follow m =
   tx = clampI (m.px * cell) (camMx * cell) ((m.w - 1 - camMx) * cell);
   tz = clampI (m.py * cell) (camMzN * cell) ((m.h - 1 - camMzS) * cell);
