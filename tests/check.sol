@@ -1,7 +1,7 @@
 #!/usr/bin/env sol
 C = use "sol/lib/project".
 G = use "../scripts/gui".
-J = use "sol/lib/json".
+J = use "std/jsondoc".
 testGame u =
   _ = C.setup Unit;
   _ = C.command ["fpr","build","tests/rules.fpr","-o","build/rules-check"];
@@ -28,4 +28,4 @@ testGame u =
   C.report "evidence/results.json" (J.JObj [("passed",J.JBool True),("runner",J.JStr "Sol"),
     ("checks",J.JArr (List.map J.JStr ["upstream pure rule suite","headless game through std/game (bindings, queue, announcements, capture, quit)","original 3D title","start game","movement","PNG snapshots","clean quit"])),
     ("build",J.JStr "qos build and qos run (QOS Portable SDK, qos.toml v2)")]).
-> testGame Unit.
+>! testGame Unit.
