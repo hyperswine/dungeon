@@ -1,5 +1,5 @@
 #!/usr/bin/env sol
-C = use "../scripts/common".
+C = use "sol/lib/project".
 G = use "../scripts/gui".
 J = use "sol/lib/json".
 testGame u =
