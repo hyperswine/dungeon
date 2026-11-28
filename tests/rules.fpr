@@ -47,12 +47,12 @@ fresh = R.key R.initModel kAct.
 quiet = quietOf fresh.
 quietOf m = { m | ens = Nil }.
 
-expect what got want = case got == want of
-    True -> print "ok  {what}"
-  | False -> print "FAIL {what}: got {got}, wanted {want}".
-expectT what got = case got of
-    True -> print "ok  {what}"
-  | False -> print "FAIL {what}".
+expect what got want = if got == want
+    then print "ok  {what}"
+    else print "FAIL {what}: got {got}, wanted {want}".
+expectT what got = if got
+    then print "ok  {what}"
+    else print "FAIL {what}".
 
 # ---- the board reads back as it was written --------------------------------------------
 t1 =
@@ -133,7 +133,7 @@ t7 =
   _ = expectT "the one across the room is not" (survives m2.ens 3);
   0.
 survives Nil i = False.
-survives (En j x y hp :: r) i = case j == i of True -> True | False -> survives r i.
+survives (En j x y hp :: r) i = if j == i then True else survives r i.
 
 # ---- enemies pursue, and flee while you glow ---------------------------------------------
 # One enemy, three tiles east on an open row; the player holds still by
