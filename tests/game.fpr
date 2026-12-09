@@ -1,7 +1,7 @@
 # The game as its update loop sees it, with no window: Game.play feeds keys
 # and ticks through the game's own subscriptions and answers the model and
 # every effect update asked for (docs/2026-11-12-GAME-MVU.md, step 4).
-unsafe program.
+unsafe extbase.
 
 Game = use "std/game".
 D = use "../src/mods/dungeongame".

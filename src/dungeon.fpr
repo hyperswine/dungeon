@@ -50,7 +50,7 @@
 #: host gl
 #: expect dungeon over
 
-unsafe program.
+unsafe extbase.
 
 Game = use "std/game".
 Run = use "mods/gamerun".

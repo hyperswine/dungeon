@@ -4,6 +4,8 @@
 # (dungeonrules.fpr). Nothing here draws or opens anything, so a test can play
 # a whole session with Game.play and read back the model and what update asked
 # for (tests/game.fpr). The shell (src/dungeon.fpr) adds view and the runner.
+profile extbase.
+
 Game = use "std/game".
 O = use "std/option".
 R = use "dungeonrules".
