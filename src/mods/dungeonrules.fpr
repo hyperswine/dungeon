@@ -92,16 +92,16 @@ goal0 = GAll (GAny (GAll (GTreasure :: GBoulders :: Nil) :: GEnemies :: Nil)
               :: GExit :: Nil).
 
 # ---- reading the level into the model ---------------------------------------------------
-charAtOf s i = charAt s i.
+charAtOf s i = String.at s i.
 
 rowsOf : (rows : List String | measure rows) -> Int -> _ -> _ .
 rowsOf rows y acc = case rows of
     Nil -> acc
-  | r :: rest -> rowsOf rest (y + 1) (cellsOf r 0 (strlen r) y acc).
+  | r :: rest -> rowsOf rest (y + 1) (cellsOf r 0 (String.len r) y acc).
 
 cellsOf : String -> (i : Int | measure (n - i)) -> (n : Int) -> Int -> _ -> _ .
 cellsOf r i n y acc | i >= n = acc.
-cellsOf r i n y acc = cellsOf r (i + 1) n y (cellOf (charAt r i) i y acc).
+cellsOf r i n y acc = cellsOf r (i + 1) n y (cellOf (String.at r i) i y acc).
 
 # acc = (obs, enemies, px, py, nextEnemyId)
 cellOf c x y acc =
